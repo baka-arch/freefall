@@ -221,6 +221,11 @@ mod linux {
                 };
                 let mut session = portal_dbus::Portal::connect()?.start(target.is_some(), mode == Mode::Drive)?;
                 let frames = frame_source(session.fd.take().ok_or("no PipeWire remote")?, session.stream.node)?;
+                // No bound stop shortcut means no monitor: acting modes are refused.
+                let mut monitor = portal_dbus::start_shortcut_monitor(tx).ok().map(|_| monitor);
+                // Wait before even describing displays to the brain. Wayland's
+                // monitor only emits stop events (including disconnection).
+                frames.wait_ready(&mut || monitor.as_mut().is_some_and(|m| !m.drain().is_empty()))?;
                 let session = std::rc::Rc::new(session);
                 let capture = portal_dbus::PortalCapture::new(session.clone(), frames, target);
                 let input: Box<dyn Input> = if mode == Mode::Drive {
@@ -228,8 +233,6 @@ mod linux {
                 } else {
                     Box::new(input::ElementsOnly)
                 };
-                // No bound stop shortcut means no monitor: acting modes are refused.
-                let monitor = portal_dbus::start_shortcut_monitor(tx).ok().map(|_| monitor);
                 Ok(Real {
                     backends: Backends {
                         capture: Box::new(capture),

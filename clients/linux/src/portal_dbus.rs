@@ -8,6 +8,7 @@
 
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
@@ -306,7 +307,8 @@ pub struct RawFrame {
 }
 
 pub trait FrameSource {
-    fn latest(&self) -> Option<RawFrame>;
+    fn wait_ready(&self, cancelled: &mut dyn FnMut() -> bool) -> Result<(), String>;
+    fn latest(&self) -> Result<Arc<RawFrame>, String>;
 }
 
 /// Capture over a portal stream.
@@ -327,7 +329,7 @@ impl PortalCapture {
     }
 
     fn frame_size(&self) -> Option<[u32; 2]> {
-        self.frames.latest().map(|f| [f.width, f.height])
+        self.frames.latest().ok().map(|f| [f.width, f.height])
     }
 
     fn bounds(&self) -> Option<[f64; 4]> {
@@ -366,7 +368,7 @@ impl Capture for PortalCapture {
     }
 
     fn grab(&mut self, _display: u32, plan: &CapturePlan) -> Result<Frame, String> {
-        let f = self.frames.latest().ok_or("no frame from the compositor yet")?;
+        let f = self.frames.latest()?;
         let bounds = self.bounds().ok_or("unknown stream size")?;
         let rgb = pixels::to_rgb(&f.data, f.width, f.height, f.stride, f.format)?;
         let full = Canvas {
